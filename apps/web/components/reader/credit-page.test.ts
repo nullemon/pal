@@ -48,7 +48,7 @@ describe('withCreditPage', () => {
   it('puts the card second, leaving the cover first', () => {
     const out = withCreditPage(pages(20), 42)
     expect(out[0]?.url).toBe('/p/42/0')
-    expect(out[1]?.url).toBe('/credit/42')
+    expect(out[1]?.url).toBe('/credit/42.jpg')
   })
 
   it('leaves every original page pointing at its own image', () => {
@@ -56,7 +56,7 @@ describe('withCreditPage', () => {
     const out = withCreditPage(pages(5), 42)
     expect(out.map((p) => p.url)).toEqual([
       '/p/42/0',
-      '/credit/42',
+      '/credit/42.jpg',
       '/p/42/1',
       '/p/42/2',
       '/p/42/3',
@@ -74,7 +74,7 @@ describe('withCreditPage', () => {
 
   it('appends to a one-page chapter rather than preceding its only page', () => {
     const out = withCreditPage(pages(1), 42)
-    expect(out.map((p) => p.url)).toEqual(['/p/42/0', '/credit/42'])
+    expect(out.map((p) => p.url)).toEqual(['/p/42/0', '/credit/42.jpg'])
   })
 
   it('does not mutate the pages it was given', () => {
