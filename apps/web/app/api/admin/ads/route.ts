@@ -12,7 +12,12 @@ export const PUT = withPermission('settings.write', async (request, _ctx, user) 
   const db = await getDb()
   const before = await getSetting<Record<string, unknown>>(db, 'ads', {})
   const now = new Date()
-  const value = { ...before, slots: parsed.data.slots, ads_txt: parsed.data.ads_txt }
+  const value = {
+    ...before,
+    slots: parsed.data.slots,
+    ads_txt: parsed.data.ads_txt,
+    isolate: parsed.data.isolate,
+  }
   await db
     .insert(settings)
     .values({ key: 'ads', value, updatedBy: user.id, updatedAt: now })
@@ -26,8 +31,12 @@ export const PUT = withPermission('settings.write', async (request, _ctx, user) 
     actorId: user.id,
     action: 'settings.ads',
     targetType: 'settings',
-    before: { slots: before.slots ?? null, ads_txt: before.ads_txt ?? null },
-    after: { slots: parsed.data.slots, ads_txt: parsed.data.ads_txt },
+    before: {
+      slots: before.slots ?? null,
+      ads_txt: before.ads_txt ?? null,
+      isolate: before.isolate ?? false,
+    },
+    after: { slots: parsed.data.slots, ads_txt: parsed.data.ads_txt, isolate: parsed.data.isolate },
   })
   return ok(parsed.data)
 })

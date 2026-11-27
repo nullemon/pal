@@ -10,6 +10,7 @@ export default async function AdsPage() {
   const raw = await getSetting<{
     slots?: Record<string, { enabled?: unknown; tag?: unknown }>
     ads_txt?: unknown
+    isolate?: unknown
   }>(await getDb(), 'ads', {})
   const initial: AdsSetting = {
     slots: Object.fromEntries(
@@ -22,6 +23,7 @@ export default async function AdsPage() {
       ]),
     ) as AdsSetting['slots'],
     ads_txt: typeof raw.ads_txt === 'string' ? raw.ads_txt : '',
+    isolate: raw.isolate === true,
   }
   const m = adminMessages.admin.ads
   return (

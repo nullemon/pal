@@ -82,6 +82,19 @@ export function AdsForm({ initial }: { initial: AdsSetting }) {
         </tbody>
       </Table>
       <Panel>
+        <PanelHeader
+          title={m.isolate}
+          hint={m.isolateHint}
+          aside={
+            <Toggle
+              checked={s.isolate}
+              onChange={(v) => setS({ ...s, isolate: v })}
+              label={m.isolate}
+            />
+          }
+        />
+      </Panel>
+      <Panel>
         <PanelHeader title={m.adsTxt} hint={m.adsTxtHint} />
         <textarea
           rows={8}

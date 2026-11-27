@@ -983,6 +983,9 @@ export const adminMessages = {
       adsTxt: 'ads.txt',
       adsTxtHint: 'Served verbatim at /ads.txt.',
       saved: 'Ad settings saved',
+      isolate: 'Protect the site from ad redirects',
+      isolateHint:
+        'Runs each ad in a locked-down frame so it cannot cover the page or send readers to another site. Many networks fill fewer ads this way, because the frame has no cookies or storage. Leave it off if your ads stop showing; turn it on if readers report being redirected.',
       slots: {
         home_top: 'Below the hero, above Latest updates',
         home_sidebar: 'Right column, under Popular',

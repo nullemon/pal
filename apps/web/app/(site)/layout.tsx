@@ -1,5 +1,6 @@
 import { ToastProvider } from '@palscans/ui'
 import type { ReactNode } from 'react'
+import { AdIsolation } from '@/components/shell/AdIsolation'
 import { AnnouncementBar } from '@/components/shell/AnnouncementBar'
 import { BottomNav } from '@/components/shell/BottomNav'
 import { CustomCode, CustomFooterCode } from '@/components/shell/CustomCode'
@@ -27,6 +28,7 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
     <SiteCopyProvider>
       <ToastProvider>
         <CustomCode />
+        <AdIsolation />
         <AnnouncementBar />
         <Header />
         <main

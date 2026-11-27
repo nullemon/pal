@@ -34,6 +34,16 @@ export const adsSettingSchema = z.object({
     Object.fromEntries(AD_SLOTS.map((s) => [s, slot])) as Record<AdSlotId, typeof slot>,
   ),
   ads_txt: z.string().max(100_000),
+  /**
+   * Run every ad tag in a locked-down frame (no access to the page, no redirects).
+   *
+   * Off by default. It was on for everyone after a phone reader was redirected off the
+   * site, and ads stopped filling: the frame has no cookies or storage of its own, and
+   * plenty of networks give up without them. So it is the operator's call, made on the Ads
+   * screen with the trade-off in front of them, rather than a default that silently costs
+   * the site its revenue.
+   */
+  isolate: z.boolean().default(false),
 })
 export type AdsSetting = z.infer<typeof adsSettingSchema>
 

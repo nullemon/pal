@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { AdSlot } from './AdSlot'
 import { AdTag } from './AdTag'
 import { Chip } from './Chip'
@@ -90,62 +90,99 @@ describe('AdSlot', () => {
 })
 
 /**
- * The tag runs in a sandboxed frame, and these pin the properties that make the frame worth
- * having. They are assertions about attributes rather than behaviour because the behaviour
- * is the browser's: what a sandbox token permits is not something jsdom can demonstrate.
- * That a hostile tag really cannot cover or redirect the page is checked in a real browser.
+ * `AdTag` runs a network's tag either directly in the page (the default, and what networks
+ * expect) or in a sandboxed frame when the operator turns on redirect protection. The mode is
+ * read from the `<meta name="palscans-ad-isolation">` the site layout emits.
+ *
+ * jsdom leaves injected scripts inert, so these cover the mechanism: which document the tag
+ * lands in, that its scripts are re-created so a browser would run them, the sandbox tokens,
+ * and the guard against running twice. Whether a hostile tag really cannot redirect or cover
+ * the page is a browser fact, checked in a real browser.
  */
 describe('AdTag', () => {
   const tag = '<div id="banner">here</div><script src="https://ads.example/t.js" async></script>'
-  const frameOf = (container: HTMLElement) =>
-    container.querySelector('iframe[data-ad-tag="home_top"]') as HTMLIFrameElement
+  const setMode = (mode: 'on' | 'off' | null) => {
+    document.querySelector('meta[name="palscans-ad-isolation"]')?.remove()
+    if (mode === null) return
+    const meta = document.createElement('meta')
+    meta.name = 'palscans-ad-isolation'
+    meta.content = mode
+    document.head.appendChild(meta)
+  }
+  afterEach(() => setMode(null))
 
-  it('puts the tag in a frame, never in this document', () => {
-    const { container } = render(<AdTag slot="home_top" html={tag} />)
-    // Nothing from the tag is in our DOM: a script here runs with our powers, which is how
-    // an ad came to redirect readers off the site.
-    expect(container.querySelector('script')).toBeNull()
-    expect(container.querySelector('#banner')).toBeNull()
-    expect(frameOf(container).srcdoc).toContain(tag)
+  describe('direct (the default)', () => {
+    it('runs in the page when no setting is present', () => {
+      // No meta at all is the admin preview and any page outside the site layout: the tag
+      // must still fill, so the absence of a choice is "direct".
+      const { container } = render(<AdTag slot="home_top" html={tag} />)
+      expect(container.querySelector('iframe')).toBeNull()
+      expect(container.querySelector('#banner')?.textContent).toBe('here')
+    })
+
+    it('re-creates the script with its attributes, which is what makes it run', () => {
+      setMode('off')
+      const { container } = render(<AdTag slot="home_top" html={tag} />)
+      const script = container.querySelector('script')
+      expect(script?.getAttribute('src')).toBe('https://ads.example/t.js')
+      expect(script?.hasAttribute('async')).toBe(true)
+    })
+
+    it('runs once per mount, not once per render', () => {
+      setMode('off')
+      const { container, rerender } = render(<AdTag slot="home_top" html={tag} />)
+      rerender(<AdTag slot="home_top" html={tag} />)
+      // Two script elements would be two requests to the network and two impressions.
+      expect(container.querySelectorAll('script')).toHaveLength(1)
+      expect(container.querySelectorAll('#banner')).toHaveLength(1)
+    })
+
+    it('replaces the slot when the operator changes the tag', () => {
+      setMode('off')
+      const { container, rerender } = render(<AdTag slot="home_top" html={tag} />)
+      rerender(<AdTag slot="home_top" html={'<div id="other">new</div>'} />)
+      expect(container.querySelector('#banner')).toBeNull()
+      expect(container.querySelector('#other')?.textContent).toBe('new')
+    })
   })
 
-  it('withholds the two powers that let an ad take the page', () => {
-    const { container } = render(<AdTag slot="home_top" html={tag} />)
-    const tokens = (frameOf(container).getAttribute('sandbox') ?? '').split(/\s+/)
-    // Same-origin plus scripts would hand the frame this document back.
-    expect(tokens).not.toContain('allow-same-origin')
-    // Top navigation is the redirect: "it went to another site, same site always".
-    expect(tokens).not.toContain('allow-top-navigation')
-    expect(tokens).not.toContain('allow-top-navigation-by-user-activation')
-    expect(tokens).not.toContain('allow-modals')
-  })
+  describe('isolated (redirect protection on)', () => {
+    const frameOf = (container: HTMLElement) =>
+      container.querySelector('iframe') as HTMLIFrameElement
 
-  it('keeps what an ad needs to earn: scripts, and a click that opens a tab', () => {
-    const { container } = render(<AdTag slot="home_top" html={tag} />)
-    const tokens = (frameOf(container).getAttribute('sandbox') ?? '').split(/\s+/)
-    expect(tokens).toContain('allow-scripts')
-    expect(tokens).toContain('allow-popups')
-    expect(tokens).toContain('allow-popups-to-escape-sandbox')
-    // Links open a tab instead of trying to navigate the frame.
-    expect(frameOf(container).srcdoc).toContain('<base target="_blank">')
-  })
+    it('puts the tag in a frame, never in this document', () => {
+      setMode('on')
+      const { container } = render(<AdTag slot="home_top" html={tag} />)
+      expect(container.querySelector('script')).toBeNull()
+      expect(container.querySelector('#banner')).toBeNull()
+      expect(frameOf(container).srcdoc).toContain(tag)
+    })
 
-  it('writes the tag once per mount, not once per render', () => {
-    const { container, rerender } = render(<AdTag slot="home_top" html={tag} />)
-    const frame = frameOf(container)
-    const first = frame.srcdoc
-    rerender(<AdTag slot="home_top" html={tag} />)
-    // The same element with the same document: a reload would be a second impression.
-    expect(frameOf(container)).toBe(frame)
-    expect(frame.srcdoc).toBe(first)
-  })
+    it('withholds the two powers that let an ad take the page', () => {
+      setMode('on')
+      const { container } = render(<AdTag slot="home_top" html={tag} />)
+      const tokens = (frameOf(container).getAttribute('sandbox') ?? '').split(/\s+/)
+      expect(tokens).not.toContain('allow-same-origin')
+      expect(tokens).not.toContain('allow-top-navigation')
+      expect(tokens).not.toContain('allow-top-navigation-by-user-activation')
+      expect(tokens).not.toContain('allow-modals')
+    })
 
-  it('replaces the document when the operator changes the tag', () => {
-    const { container, rerender } = render(<AdTag slot="home_top" html={tag} />)
-    rerender(<AdTag slot="home_top" html={'<div id="other">new</div>'} />)
-    const doc = frameOf(container).srcdoc
-    expect(doc).toContain('id="other"')
-    expect(doc).not.toContain('id="banner"')
+    it('keeps what an ad needs to earn: scripts, and a click that opens a tab', () => {
+      setMode('on')
+      const { container } = render(<AdTag slot="home_top" html={tag} />)
+      const tokens = (frameOf(container).getAttribute('sandbox') ?? '').split(/\s+/)
+      expect(tokens).toEqual(expect.arrayContaining(['allow-scripts', 'allow-popups']))
+      expect(tokens).toContain('allow-popups-to-escape-sandbox')
+      expect(frameOf(container).srcdoc).toContain('<base target="_blank">')
+    })
+
+    it('writes the frame once per mount, not once per render', () => {
+      setMode('on')
+      const { container, rerender } = render(<AdTag slot="home_top" html={tag} />)
+      rerender(<AdTag slot="home_top" html={tag} />)
+      expect(container.querySelectorAll('iframe')).toHaveLength(1)
+    })
   })
 })
 

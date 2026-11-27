@@ -60,10 +60,12 @@ export const adsSettingsSchema = z.object({
     })
     .partial()
     .catch({}),
+  /** See `isolate` in the admin schema. Off unless the operator switched it on. */
+  isolate: z.boolean().catch(false).default(false),
 })
 export type AdsSettings = z.infer<typeof adsSettingsSchema>
 
-export const DEFAULT_ADS: AdsSettings = { slots: {} }
+export const DEFAULT_ADS: AdsSettings = { slots: {}, isolate: false }
 
 export type HomeAdSlot =
   | 'home_top'
