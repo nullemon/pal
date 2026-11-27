@@ -56,7 +56,13 @@ const runFramed = (host: HTMLElement, slot: string, html: string, isolated: bool
   if (isolated) frame.setAttribute('sandbox', AD_SANDBOX)
   frame.setAttribute('title', slot)
   frame.setAttribute('scrolling', 'no')
-  frame.style.cssText = 'display:block;width:100%;height:100%;border:0'
+  /*
+   * `color-scheme: normal` matches the frame document's own. The site is dark, the element
+   * inherits that, and when the two differ the browser paints the frame opaque white
+   * instead of transparent — a white rectangle around every creative smaller than its box.
+   */
+  frame.style.cssText =
+    'display:block;width:100%;height:100%;border:0;background:transparent;color-scheme:normal'
   frame.srcdoc = adFrameDoc(html)
   host.appendChild(frame)
 }

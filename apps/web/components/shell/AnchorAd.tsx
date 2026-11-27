@@ -1,7 +1,7 @@
 'use client'
 
 import { messages } from '@palscans/core/messages'
-import { AdSlot } from '@palscans/ui'
+import { AdSlot, adTagSize } from '@palscans/ui'
 import { useEffect, useState } from 'react'
 
 /**
@@ -61,11 +61,14 @@ export function AnchorAd({ tag, show, placeholder = false }: AnchorAdProps) {
       root.removeAttribute('data-anchor')
       return
     }
-    root.setAttribute('data-anchor', 'on')
+    // As tall as the creative needs: a 320x50 unit on a desktop gets a 58 px bar, not the
+    // 98 px one a 728x90 needs, or the reader loses 40 px to an empty strip.
+    const size = adTagSize(tag)
+    root.setAttribute('data-anchor', size && size.h <= 60 ? 'compact' : 'on')
     // On unmount as well as on dismissal: navigating from a page that has the bar to one
     // that does not must give the space back, or every page below it keeps a dead gap.
     return () => root.removeAttribute('data-anchor')
-  }, [live])
+  }, [live, tag])
 
   if (!live) return null
 

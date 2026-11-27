@@ -176,10 +176,12 @@
   --anchor-h: 0px;
 }
 
-:root[data-anchor="on"] {
+:root[data-anchor="on"],
+:root[data-anchor="compact"] {
   --anchor-h: calc(58px + env(safe-area-inset-bottom));
 }
 
+/* `compact`: the tag is a 50-px-tall unit, so the bar stays 58 px on a desktop too. */
 @media (min-width: 768px) {
   :root[data-anchor="on"] {
     --anchor-h: 98px;

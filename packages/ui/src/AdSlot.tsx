@@ -1,5 +1,6 @@
 import { messages } from '@palscans/core/messages'
 import { AdTag } from './AdTag'
+import { adTagSize } from './adTagSize'
 import { cn } from './cn'
 
 export interface AdSlotProps {
@@ -56,6 +57,19 @@ export function AdSlot({
   className,
 }: AdSlotProps) {
   if (noAds) return null
+  /*
+   * A tag that states its own size wins over the slot's defaults, on every breakpoint: the
+   * box is for the creative that was actually pasted, and a 320x50 unit in a 728x90 box is a
+   * small banner in a corner of an empty rectangle. A tag that says nothing keeps the
+   * defaults, which is the only thing to go on.
+   */
+  const declared = adTagSize(tag)
+  if (declared) {
+    width = declared.w
+    height = declared.h
+    desktopWidth = undefined
+    desktopHeight = undefined
+  }
   const filled = Boolean(tag)
   /**
    * An unconfigured slot takes no space at all. Reserving the box before a network exists

@@ -38,6 +38,42 @@ describe('Chip', () => {
 })
 
 describe('AdSlot', () => {
+  it('sizes the box to the creative the tag declares, not the slot default', () => {
+    // The anchor reserves 728x90 on a desktop; a 320x50 unit in it was a small banner in
+    // the corner of an empty rectangle.
+    const tag = "<script>atOptions = { 'key' : 'k', 'height' : 50, 'width' : 320 };</script>"
+    const { container } = render(
+      <AdSlot
+        slot="mobile_anchor"
+        width={320}
+        height={50}
+        desktopWidth={728}
+        desktopHeight={90}
+        tag={tag}
+      />,
+    )
+    const box = container.querySelector('[data-ad-slot]') as HTMLElement
+    expect(box.style.getPropertyValue('--ad-w')).toBe('320px')
+    expect(box.style.getPropertyValue('--ad-h')).toBe('50px')
+    expect(box.style.getPropertyValue('--ad-w-md')).toBe('')
+    expect(box.style.getPropertyValue('--ad-h-md')).toBe('')
+  })
+
+  it('keeps the slot default for a tag that does not say its size', () => {
+    const { container } = render(
+      <AdSlot
+        slot="reader_end"
+        width={300}
+        height={250}
+        desktopWidth={336}
+        desktopHeight={280}
+        tag={'<script src="https://ads.example/t.js"></script>'}
+      />,
+    )
+    const box = container.querySelector('[data-ad-slot]') as HTMLElement
+    expect(box.style.getPropertyValue('--ad-w-md')).toBe('336px')
+  })
+
   it('reserves the box at its final size', () => {
     const { container } = render(<AdSlot slot="home_top" width={320} height={100} />)
     const box = container.firstElementChild as HTMLElement
