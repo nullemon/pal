@@ -5,24 +5,29 @@ import { useEffect, useRef } from 'react'
 /**
  * Runs one ad network's tag inside its reserved slot (docs/11).
  *
- * ## Two ways to run it, and why the default is the less safe one
+ * ## Every tag gets a frame of its own
  *
- * **Direct** (the default): the tag is placed in this document and its scripts recreated as
- * fresh elements so the browser executes them — `innerHTML` alone inserts scripts that never
- * run. That is how ad networks expect to be placed, and it is what fills.
+ * **Framed** (the default): the tag is written into a `srcdoc` frame with no `sandbox`
+ * attribute — a "friendly iframe". It shares this site's origin, so the network's script has
+ * the cookies and storage it expects, exactly as if it were in the page. What it does not
+ * share is the page's globals, and that is the reason it exists.
  *
- * **Isolated** (`Admin -> Ads -> Protect the site from ad redirects`): the tag runs in a
- * `srcdoc` frame sandboxed without `allow-same-origin` or any top-navigation token. It is on
- * an opaque origin, so it cannot touch this document, append an overlay to it, or send the
- * reader to another site — the failure a phone reader hit, redirected off the site on every
- * reload.
+ * The common banner tag is two scripts: an inline one that assigns a *global*
+ * (`atOptions = { key, width, height }`) and an external one that reads it. Placed straight
+ * into the page, every inline script runs the moment it is inserted and every external one
+ * arrives later, so with five banners on a reader page all five read whichever `atOptions`
+ * was assigned last. One banner per page filled and a chapter with in-strip, end and anchor
+ * slots stayed empty — "ads show elsewhere but not here". In a frame each tag has its own
+ * window, and its scripts run in document order as the network wrote them to, including
+ * the ones that still use `document.write`.
  *
- * Isolated was briefly the only mode, and ads stopped showing. An opaque origin has no
- * cookies and no storage: reading `document.cookie` or `localStorage` throws, and a network
- * script that does either without guarding it simply dies. That is common enough that
- * forcing it on everyone traded a rare takeover for a certain loss of revenue. So it is a
- * switch, off unless the operator chooses it, and the choice is read from a `<meta>` the site
- * layout emits (`AdIsolation`) because slots render from too many places to thread a prop.
+ * **Isolated** (`Admin -> Ads -> Protect the site from ad redirects`): the same frame,
+ * sandboxed without `allow-same-origin` or any top-navigation token. It cannot touch this
+ * document or send the reader to another site — the failure a phone reader hit — but an
+ * opaque origin has no cookies and no storage, and a network script that reads either
+ * without guarding it dies. That costs fill, so it is a switch, off unless the operator
+ * chooses it, read from a `<meta>` the site layout emits (`AdIsolation`) because slots
+ * render from too many places to thread a prop.
  *
  * ## The two things true in both modes
  *
@@ -45,24 +50,10 @@ export const adFrameDoc = (html: string) =>
 const isolationOn = (): boolean =>
   document.querySelector('meta[name="palscans-ad-isolation"]')?.getAttribute('content') === 'on'
 
-/** Put the tag straight into `host`, re-creating each script so the browser runs it. */
-const runDirect = (host: HTMLElement, html: string) => {
-  const template = document.createElement('template')
-  template.innerHTML = html
-  const fragment = template.content
-  for (const old of Array.from(fragment.querySelectorAll('script'))) {
-    const script = document.createElement('script')
-    for (const { name, value } of Array.from(old.attributes)) script.setAttribute(name, value)
-    script.text = old.textContent ?? ''
-    old.replaceWith(script)
-  }
-  host.appendChild(fragment)
-}
-
-/** Put the tag in a sandboxed frame inside `host`. */
-const runIsolated = (host: HTMLElement, slot: string, html: string) => {
+/** Put the tag in its own frame inside `host`, sandboxed when isolation is on. */
+const runFramed = (host: HTMLElement, slot: string, html: string, isolated: boolean) => {
   const frame = document.createElement('iframe')
-  frame.setAttribute('sandbox', AD_SANDBOX)
+  if (isolated) frame.setAttribute('sandbox', AD_SANDBOX)
   frame.setAttribute('title', slot)
   frame.setAttribute('scrolling', 'no')
   frame.style.cssText = 'display:block;width:100%;height:100%;border:0'
@@ -81,14 +72,12 @@ export function AdTag({ slot, html }: { slot: string; html: string }) {
     host.replaceChildren()
     // Decided on the client because it is the only place both modes can be built without
     // the server and the browser disagreeing about the markup.
-    if (isolationOn()) runIsolated(host, slot, html)
-    else runDirect(host, html)
+    runFramed(host, slot, html, isolationOn())
   }, [html, slot])
 
   /*
-   * A block that fills the slot rather than `display: contents`: an isolated frame sizes to
-   * 100% of its parent, and `contents` has no box to be a percentage of. A direct tag is
-   * unaffected — the slot itself is the fixed-size box either way.
+   * A block that fills the slot rather than `display: contents`: the frame sizes to 100% of
+   * its parent, and `contents` has no box to be a percentage of.
    */
   return <div ref={ref} data-ad-tag={slot} className="size-full" />
 }

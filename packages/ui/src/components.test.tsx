@@ -90,14 +90,14 @@ describe('AdSlot', () => {
 })
 
 /**
- * `AdTag` runs a network's tag either directly in the page (the default, and what networks
- * expect) or in a sandboxed frame when the operator turns on redirect protection. The mode is
+ * `AdTag` writes every network tag into a frame of its own: a same-origin "friendly" frame by
+ * default, and a sandboxed one when the operator turns on redirect protection. The mode is
  * read from the `<meta name="palscans-ad-isolation">` the site layout emits.
  *
- * jsdom leaves injected scripts inert, so these cover the mechanism: which document the tag
- * lands in, that its scripts are re-created so a browser would run them, the sandbox tokens,
- * and the guard against running twice. Whether a hostile tag really cannot redirect or cover
- * the page is a browser fact, checked in a real browser.
+ * jsdom does not run frame documents, so these cover the mechanism: that the tag never lands
+ * in this document, that each slot has its own frame (the fix for five banners sharing one
+ * `atOptions` global), the sandbox tokens, and the guard against running twice. That the
+ * tags really fill side by side is a browser fact, checked in a real browser.
  */
 describe('AdTag', () => {
   const tag = '<div id="banner">here</div><script src="https://ads.example/t.js" async></script>'
@@ -111,38 +111,61 @@ describe('AdTag', () => {
   }
   afterEach(() => setMode(null))
 
-  describe('direct (the default)', () => {
-    it('runs in the page when no setting is present', () => {
+  describe('framed (the default)', () => {
+    const frameOf = (container: HTMLElement) =>
+      container.querySelector('iframe') as HTMLIFrameElement
+
+    it('frames the tag when no setting is present, unsandboxed', () => {
       // No meta at all is the admin preview and any page outside the site layout: the tag
-      // must still fill, so the absence of a choice is "direct".
+      // must still fill, so the absence of a choice is the same-origin frame.
       const { container } = render(<AdTag slot="home_top" html={tag} />)
-      expect(container.querySelector('iframe')).toBeNull()
-      expect(container.querySelector('#banner')?.textContent).toBe('here')
+      expect(container.querySelector('#banner')).toBeNull()
+      expect(frameOf(container).srcdoc).toContain(tag)
+      // No sandbox at all: the frame keeps this site's origin, so cookies and storage work.
+      expect(frameOf(container).hasAttribute('sandbox')).toBe(false)
     })
 
-    it('re-creates the script with its attributes, which is what makes it run', () => {
+    it('gives every slot its own frame, so their globals cannot collide', () => {
       setMode('off')
+      const a =
+        '<script>atOptions = { key: "a" }</script><script src="https://ads.example/a"></script>'
+      const b =
+        '<script>atOptions = { key: "b" }</script><script src="https://ads.example/b"></script>'
+      const { container } = render(
+        <>
+          <AdTag slot="reader_instrip" html={a} />
+          <AdTag slot="mobile_anchor" html={b} />
+        </>,
+      )
+      const frames = [...container.querySelectorAll('iframe')]
+      expect(frames).toHaveLength(2)
+      expect(frames[0]?.srcdoc).toContain('key: "a"')
+      expect(frames[0]?.srcdoc).not.toContain('key: "b"')
+      expect(frames[1]?.srcdoc).toContain('key: "b"')
+      // Nothing ran in this document, where the two assignments would overwrite each other.
+      expect(container.querySelector('script')).toBeNull()
+    })
+
+    it('opens a creative’s link in a new tab', () => {
       const { container } = render(<AdTag slot="home_top" html={tag} />)
-      const script = container.querySelector('script')
-      expect(script?.getAttribute('src')).toBe('https://ads.example/t.js')
-      expect(script?.hasAttribute('async')).toBe(true)
+      expect(frameOf(container).srcdoc).toContain('<base target="_blank">')
     })
 
     it('runs once per mount, not once per render', () => {
       setMode('off')
       const { container, rerender } = render(<AdTag slot="home_top" html={tag} />)
       rerender(<AdTag slot="home_top" html={tag} />)
-      // Two script elements would be two requests to the network and two impressions.
-      expect(container.querySelectorAll('script')).toHaveLength(1)
-      expect(container.querySelectorAll('#banner')).toHaveLength(1)
+      // Two frames would be two requests to the network and two impressions.
+      expect(container.querySelectorAll('iframe')).toHaveLength(1)
     })
 
     it('replaces the slot when the operator changes the tag', () => {
       setMode('off')
       const { container, rerender } = render(<AdTag slot="home_top" html={tag} />)
       rerender(<AdTag slot="home_top" html={'<div id="other">new</div>'} />)
-      expect(container.querySelector('#banner')).toBeNull()
-      expect(container.querySelector('#other')?.textContent).toBe('new')
+      const frames = container.querySelectorAll('iframe')
+      expect(frames).toHaveLength(1)
+      expect((frames[0] as HTMLIFrameElement).srcdoc).toContain('id="other"')
     })
   })
 
