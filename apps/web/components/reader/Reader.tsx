@@ -16,7 +16,7 @@ import {
   useReaderSettings,
 } from './hooks'
 import { PagedView } from './PagedView'
-import { pickVariant } from './quality'
+import { pickAvif, pickVariant, prefersAvif, probeAvif } from './quality'
 import { ReportSheet } from './ReportSheet'
 import { Scrubber } from './Scrubber'
 import { StripView } from './StripView'
@@ -212,12 +212,12 @@ export function Reader({ data, comments }: ReaderProps) {
       .then((json: { data?: { pages?: ReaderPage[] } } | null) => {
         for (const page of json?.data?.pages ?? []) {
           const img = new Image()
-          img.src = pickVariant(
-            page,
-            settings.quality,
-            mobile ? window.innerWidth : 820,
-            window.devicePixelRatio,
-          )
+          const width = mobile ? window.innerWidth : 820
+          // The same file the page's `<picture>` will choose, or this is a second download.
+          img.src =
+            (prefersAvif()
+              ? pickAvif(page, settings.quality, width, window.devicePixelRatio)
+              : null) ?? pickVariant(page, settings.quality, width, window.devicePixelRatio)
         }
       })
       .catch(() => undefined)
@@ -242,6 +242,19 @@ export function Reader({ data, comments }: ReaderProps) {
       ),
     [settings.quality],
   )
+  /** The AVIF beside `srcFor`'s WebP, for the page's `<picture>`; null when there is none. */
+  const avifFor = useCallback(
+    (page: ReaderPage, renderedWidth: number) =>
+      pickAvif(
+        page,
+        settings.quality,
+        renderedWidth,
+        typeof window === 'undefined' ? 1 : window.devicePixelRatio,
+      ),
+    [settings.quality],
+  )
+  // Once per browser: what preloads should ask for. Rendered pages do not depend on it.
+  useEffect(() => probeAvif(), [])
 
   /**
    * Zoom lives in the settings so it survives the next chapter, but every way of changing it
@@ -549,6 +562,7 @@ export function Reader({ data, comments }: ReaderProps) {
             zoom={zoom}
             onZoom={setZoom}
             srcFor={srcFor}
+            avifFor={avifFor}
             altTemplate={data.chapter.altTemplate}
             lightInk={lightInk}
             ads={data.ads}
@@ -582,6 +596,7 @@ export function Reader({ data, comments }: ReaderProps) {
               zoom={zoom}
               onZoom={setZoom}
               srcFor={srcFor}
+              avifFor={avifFor}
               altTemplate={data.chapter.altTemplate}
               gap={settings.gap}
               lightInk={lightInk}

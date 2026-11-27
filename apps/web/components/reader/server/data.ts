@@ -308,7 +308,11 @@ export const toReaderPages = async (
         .filter((v) => typeof v.w === 'number' && v.w > 0)
         .sort((a, b) => a.w - b.w)
       const variants: PageVariantUrl[] = await Promise.all(
-        sized.map(async (v) => ({ w: v.w, url: await url(v.key ?? p.key) })),
+        sized.map(async (v) => ({
+          w: v.w,
+          url: await url(v.key ?? p.key),
+          ...(v.fmt === 'avif' || v.fmt === 'webp' ? { fmt: v.fmt } : {}),
+        })),
       )
       return {
         idx: p.idx,

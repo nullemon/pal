@@ -4,6 +4,8 @@ import { chapters, getDb, series } from '@palscans/db'
 import { and, count, desc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { WatermarkPill } from '@/components/admin/client/ChaptersTable'
+import { LocalizeAll } from '@/components/admin/client/LocalizeAll'
+import { remoteImageStats } from '@/components/admin/server/chapters'
 import {
   PAGE_SIZE,
   pageSchema,
@@ -57,7 +59,7 @@ export default async function AdminChaptersPage({
     p.chapter ? eq(chapters.id, p.chapter) : undefined,
     p.mark ? watermarkStateFilter(fingerprint, p.mark) : undefined,
   )
-  const [rows, [total]] = await Promise.all([
+  const [rows, [total], remote] = await Promise.all([
     db
       .select({
         id: chapters.id,
@@ -81,6 +83,7 @@ export default async function AdminChaptersPage({
       .limit(PAGE_SIZE)
       .offset((p.page - 1) * PAGE_SIZE),
     db.select({ n: count() }).from(chapters).where(where),
+    remoteImageStats(db),
   ])
   const pages = Math.max(1, Math.ceil((total?.n ?? 0) / PAGE_SIZE))
   const m = adminMessages.admin.chapters
@@ -95,6 +98,7 @@ export default async function AdminChaptersPage({
   return (
     <>
       <PageHeader title={m.title} subtitle={m.subtitle} />
+      {remote.chapters > 0 ? <LocalizeAll stats={remote} /> : null}
       <form className="flex items-center gap-2" method="get" action="/admin/chapters">
         {p.series ? <input type="hidden" name="series" value={p.series} /> : null}
         <select

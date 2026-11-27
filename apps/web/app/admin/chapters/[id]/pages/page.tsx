@@ -67,7 +67,10 @@ export default async function ChapterPagesPage({
           <RemotePages
             chapterId={chapterId}
             sourceUrl={row.processing?.fetch?.url ?? null}
-            copying={row.state === 'processing'}
+            copying={
+              row.state === 'processing' ||
+              (!!row.processing?.localize && row.processing.localize.error === null)
+            }
             pages={await remoteEditorPages(chapterId)}
           />
         ) : (

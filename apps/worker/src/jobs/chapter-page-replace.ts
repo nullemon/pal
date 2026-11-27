@@ -144,7 +144,7 @@ export const replaceChapterPage = async (
         ...chapter.processing,
         replacedPages: {
           ...(chapter.processing.replacedPages ?? {}),
-          [String(idx)]: { key: largestWebp.key, at: at.toISOString() },
+          [String(idx)]: { key: largestWebp.key, at: at.toISOString(), source: key },
         },
       }
     : null

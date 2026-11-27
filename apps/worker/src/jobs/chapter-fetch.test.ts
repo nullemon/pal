@@ -390,8 +390,10 @@ describe('remote mode: pages stay on the host', () => {
       'https://cdn.imgchest.com/files/p2.png',
       'https://cdn.imgchest.com/files/p3.png',
     ])
-    // No encode to hand over to — the pages are final the moment they are measured.
-    expect(added).toHaveLength(0)
+    // No encode before release: the pages are live the moment they are measured. The only
+    // job queued is the copy into our storage as AVIF/WebP, a minute later, which leaves the
+    // chapter online while it runs.
+    expect(added.map((a) => a.name)).toEqual(['chapter.localize'])
   })
 
   it('measures the real dimensions rather than guessing them', async () => {

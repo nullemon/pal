@@ -259,6 +259,22 @@ export const adminMessages = {
       creditOffShort: 'off',
       colViews: 'Views',
       uploadChapters: 'Upload chapters',
+      /**
+       * The panel above the chapter list while any chapter is still read from another host.
+       * Those pages are the host's originals — usually 1–3 MB PNGs — sent to every reader at
+       * full size; copying them in turns each into the AVIF/WebP ladder stored pages use.
+       */
+      localize: {
+        title: 'Pages still served as PNG/JPG from another host',
+        body: '{chapters} chapters ({pages} pages) are read straight from the site they were imported from, as full-size originals. Convert them and readers get small AVIF/WebP pages from our CDN instead. Chapters stay online the whole time.',
+        running: '{n} chapters are being converted now. Reload to see the count go down.',
+        failed: '{n} chapters could not be converted; pressing the button again retries them.',
+        cta: 'Convert all to AVIF/WebP',
+        busy: 'Queuing…',
+        queued: 'Queued {n} chapters. The worker converts them one page at a time, newest first.',
+        error: 'Could not start the conversion.',
+        hint: 'New chapters imported from a link are converted automatically a minute after they go live.',
+      },
       bulk: {
         publishNow: 'Publish now',
         schedule: 'Schedule…',

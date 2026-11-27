@@ -2,6 +2,7 @@ import { getQueue } from '@palscans/core/queue'
 import {
   bookmarks,
   type ChapterProcessing,
+  chapterPages,
   chapters,
   type Db,
   getDb,
@@ -10,7 +11,7 @@ import {
   series,
   seriesFollows,
 } from '@palscans/db'
-import { and, eq, inArray, isNull } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { entitlementOverrides } from '@/lib/entitlements'
 import { mergeFollowers, splitRecipients } from '@/lib/notifications/follows'
 
@@ -311,22 +312,47 @@ export interface StorageConversion {
 }
 
 /**
- * Re-download these chapters' pages into our own storage.
+ * Queue `chapter.localize` for one chapter. The job id carries a ten-minute bucket: a second
+ * press inside it is the same request and is dropped, and a press after a failed run is a
+ * new one, which a fixed id would not allow while the queue still remembers the first.
+ */
+export const enqueueLocalize = async (chapterId: number): Promise<void> => {
+  const queue = await getQueue()
+  await queue.add(
+    'chapter.localize',
+    { chapterId },
+    { jobId: `chapter.localize:${chapterId}:${Math.floor(Date.now() / 600_000)}`, attempts: 2 },
+  )
+}
+
+/** Chapters, among `ids` (or all of them), with at least one page still on another host. */
+export const chaptersWithRemotePages = async (db: Db, ids?: number[]): Promise<number[]> => {
+  const rows = await db
+    .selectDistinct({ id: chapterPages.chapterId })
+    .from(chapterPages)
+    .innerJoin(chapters, eq(chapters.id, chapterPages.chapterId))
+    .where(
+      and(
+        isNotNull(chapterPages.remoteUrl),
+        isNull(chapters.deletedAt),
+        ids ? inArray(chapterPages.chapterId, ids) : undefined,
+      ),
+    )
+    .orderBy(desc(chapterPages.chapterId))
+  return rows.map((r) => r.id)
+}
+
+/**
+ * Copy these chapters' pages into our own storage, as AVIF/WebP (`chapter.localize`).
  *
- * The mechanism is the one the import panel already uses: the chapter's own
- * `processing.fetch` records where its pages came from, so converting it is that same
- * descriptor with `mode` flipped to `storage`, a bumped attempt, and `chapter.fetch` queued
- * again. Nothing is downloaded here — forty pages is eighty megabytes and this is a request
- * handler on a small box; the worker has the retries, the progress and the shutdown.
+ * This used to re-run the import in storage mode, which took the chapter off the site for
+ * the length of the copy, re-published it at the end (notifying every bookmarker again) and
+ * left it `failed` and hidden if anything went wrong. The localize job does none of that:
+ * the chapter keeps serving from its host until every page is encoded, then all its rows
+ * switch at once. Nothing is downloaded here; the worker has the retries and the CPU budget.
  *
- * **A chapter with no `fetch` descriptor is already ours.** That is not a guess: the fetch
- * job deletes the descriptor when it finishes in storage mode (`delete next.fetch`) and
- * keeps it when it finishes in remote mode, and a chapter uploaded through the browser never
- * had one. So its absence means the pages are in the bucket, by either route, and there is
- * nothing to convert.
- *
- * `after` is carried over untouched, so a published chapter comes back published rather than
- * quietly reverting to a draft while an operator is converting a back catalogue.
+ * A chapter is skipped as `already_ours` when none of its rows points at another host,
+ * which is the only test that matters to a reader — however it was imported.
  */
 export const convertChaptersToStorage = async (
   ids: number[],
@@ -334,14 +360,10 @@ export const convertChaptersToStorage = async (
 ): Promise<StorageConversion> => {
   const database = db ?? (await getDb())
   const rows = await database
-    .select({
-      id: chapters.id,
-      state: chapters.state,
-      processing: chapters.processing,
-      deletedAt: chapters.deletedAt,
-    })
+    .select({ id: chapters.id, state: chapters.state, deletedAt: chapters.deletedAt })
     .from(chapters)
     .where(inArray(chapters.id, ids))
+  const remote = new Set(await chaptersWithRemotePages(database, ids))
 
   const converted: number[] = []
   const skipped: StorageConversion['skipped'] = []
@@ -350,35 +372,47 @@ export const convertChaptersToStorage = async (
       skipped.push({ id: row.id, reason: 'deleted' })
       continue
     }
-    const fetchDoc = row.processing?.fetch
-    if (fetchDoc?.mode !== 'remote') {
+    if (!remote.has(row.id)) {
       skipped.push({ id: row.id, reason: 'already_ours' })
       continue
     }
-    // A chapter mid-download would have its document overwritten underneath the running job.
     if (row.state === 'processing') {
       skipped.push({ id: row.id, reason: 'processing' })
       continue
     }
-    const attempt = (row.processing?.attempt ?? 0) + 1
-    const next: ChapterProcessing = {
-      ...row.processing,
-      sources: [],
-      results: {},
-      errors: {},
-      progress: { done: 0, total: row.processing?.progress?.total ?? 0 },
-      attempt,
-      mode: 'all',
-      fetch: { ...fetchDoc, mode: 'storage' },
-      startedAt: null,
-      finishedAt: null,
-    }
-    await database
-      .update(chapters)
-      .set({ state: 'processing', processing: next, updatedAt: new Date() })
-      .where(eq(chapters.id, row.id))
-    await enqueueFetch(row.id, attempt)
+    await enqueueLocalize(row.id)
     converted.push(row.id)
   }
   return { converted, skipped }
+}
+
+export interface RemoteImageStats {
+  /** Live chapters with at least one page on another host. */
+  chapters: number
+  /** Those pages. */
+  pages: number
+  /** Chapters a conversion is running on right now. */
+  running: number
+  /** Chapters whose last conversion gave up. */
+  failed: number
+}
+
+/** How much of the catalogue is still served from other hosts, for the chapters panel. */
+export const remoteImageStats = async (db: Db): Promise<RemoteImageStats> => {
+  const [row] = await db
+    .select({
+      chapters: sql<number>`count(distinct ${chapterPages.chapterId})::int`,
+      pages: sql<number>`count(*)::int`,
+      running: sql<number>`count(distinct ${chapterPages.chapterId}) filter (where ${chapters.processing} -> 'localize' is not null and ${chapters.processing} -> 'localize' ->> 'error' is null)::int`,
+      failed: sql<number>`count(distinct ${chapterPages.chapterId}) filter (where ${chapters.processing} -> 'localize' ->> 'error' is not null)::int`,
+    })
+    .from(chapterPages)
+    .innerJoin(chapters, eq(chapters.id, chapterPages.chapterId))
+    .where(and(isNotNull(chapterPages.remoteUrl), isNull(chapters.deletedAt)))
+  return {
+    chapters: row?.chapters ?? 0,
+    pages: row?.pages ?? 0,
+    running: row?.running ?? 0,
+    failed: row?.failed ?? 0,
+  }
 }

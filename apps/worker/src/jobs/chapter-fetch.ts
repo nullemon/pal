@@ -333,6 +333,28 @@ export const fetchChapterGallery = async (
       db,
     })
     log.info('chapter.fetch done (remote)', { chapterId, pages: complete.length, state })
+    /*
+     * Live now, from the host — and the host's files are its full-size originals, usually
+     * PNGs of a megabyte or more each. Queue the copy into our storage as AVIF/WebP for a
+     * minute from now, so the release is never held up by the encode and every reader after
+     * the first few gets the small pages. `chapter.localize` leaves the chapter online.
+     */
+    await deps.queue
+      .add(
+        'chapter.localize',
+        { chapterId },
+        {
+          jobId: `chapter.localize:${chapterId}:import:${working.attempt}`,
+          delayMs: 60_000,
+          attempts: 2,
+        },
+      )
+      .catch((error) =>
+        log.warn('chapter.fetch: could not queue the copy', {
+          chapterId,
+          error: errorMessage(error),
+        }),
+      )
     return
   }
 

@@ -64,7 +64,14 @@ export interface ChapterProcessing {
    * Treating it as one would mean a remote chapter growing a parallel, half-true copy of
    * the page list that the next import would have to reconcile.
    */
-  replacedPages?: Record<string, { key: string; at: string }>
+  replacedPages?: Record<string, { key: string; at: string; source?: string }>
+  /**
+   * A copy of a remote chapter into our storage that is running, or that stopped
+   * (`chapter.localize`). Absent once it finishes, because by then the chapter is simply a
+   * stored one. `error` is null while it runs and holds the reason when it gave up; the
+   * chapter keeps serving from its host either way.
+   */
+  localize?: { done: number; total: number; startedAt: string; error: string | null }
   /**
    * A gallery import that still has to be downloaded (ImgChest, `@palscans/core/gallery`).
    *

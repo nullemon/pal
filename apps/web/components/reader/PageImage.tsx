@@ -8,6 +8,11 @@ import type { ReaderPage } from './types'
 export interface PageImageProps {
   page: ReaderPage
   src: string
+  /**
+   * The same page as AVIF, when it has one. Offered through `<picture>` so the browser takes
+   * it when it can decode it — about a third smaller than the WebP — and the WebP otherwise.
+   */
+  avifSrc?: string | null
   alt: string
   /** First three pages: `eager` + `fetchpriority=high` (docs/06). */
   priority?: boolean
@@ -28,6 +33,7 @@ export interface PageImageProps {
 export function PageImage({
   page,
   src,
+  avifSrc,
   alt,
   priority = false,
   load,
@@ -50,20 +56,23 @@ export function PageImage({
         <BlurHash hash={page.blurHash} className="absolute inset-0 size-full" />
       ) : null}
       {active && !failed ? (
-        <img
-          src={src}
-          alt={alt}
-          width={page.width}
-          height={page.height}
-          decoding="async"
-          loading={priority ? 'eager' : 'lazy'}
-          fetchPriority={priority ? 'high' : 'auto'}
-          draggable={false}
-          onLoad={() => setLoaded(true)}
-          onError={() => setFailed(true)}
-          className="absolute inset-0 size-full select-none object-contain"
-          style={imgStyle}
-        />
+        <picture>
+          {avifSrc ? <source type="image/avif" srcSet={avifSrc} /> : null}
+          <img
+            src={src}
+            alt={alt}
+            width={page.width}
+            height={page.height}
+            decoding="async"
+            loading={priority ? 'eager' : 'lazy'}
+            fetchPriority={priority ? 'high' : 'auto'}
+            draggable={false}
+            onLoad={() => setLoaded(true)}
+            onError={() => setFailed(true)}
+            className="absolute inset-0 size-full select-none object-contain"
+            style={imgStyle}
+          />
+        </picture>
       ) : null}
       {failed ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm text-fg-muted">

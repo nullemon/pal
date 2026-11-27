@@ -1,6 +1,7 @@
 import type { SessionUser } from '@palscans/core'
 import {
   type ChapterProcessing,
+  chapterPages,
   chapters,
   createDb,
   type Db,
@@ -13,7 +14,7 @@ import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
- * Pulling a remote chapter's pages into our own bucket.
+ * Pulling a remote chapter's pages into our own bucket (`chapter.localize`).
  *
  * A chapter imported in remote mode holds no pages of ours: `/p/:chapter/:idx` fetches each
  * image from the host it came from and stores nothing. The cost lands on the operator as an
@@ -24,9 +25,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
  * made that useless in practice is that the decision is never about one chapter: it is a
  * series, or everything, and re-pasting a link per chapter is a job nobody finishes.
  *
- * The three cases below are the ones that decide whether the bulk action is safe to point at
- * a whole catalogue: it must convert what it can, refuse to touch a chapter mid-download, and
- * leave a chapter that is already ours completely alone rather than re-downloading it.
+ * The cases below are the ones that decide whether the bulk action is safe to point at a
+ * whole catalogue: it must queue what it can without taking anything off the site, refuse to
+ * touch a chapter mid-download, and leave a chapter that is already ours completely alone.
  */
 
 let handle: DbHandle
@@ -96,7 +97,7 @@ const remoteDoc = (over: Partial<ChapterProcessing> = {}): ChapterProcessing => 
   ...over,
 })
 
-const add = async (number: number, over: Record<string, unknown> = {}) => {
+const add = async (number: number, over: Record<string, unknown> = {}, remote = true) => {
   const [row] = await db
     .insert(chapters)
     .values({
@@ -108,7 +109,23 @@ const add = async (number: number, over: Record<string, unknown> = {}) => {
       ...over,
     })
     .returning({ id: chapters.id })
-  return row?.id as number
+  const id = row?.id as number
+  // Remote unless told otherwise: what makes a chapter convertible is a row on another host.
+  if (remote)
+    await db.insert(chapterPages).values(
+      Array.from({ length: 3 }, (_, idx) => ({
+        chapterId: id,
+        idx,
+        key: `remote:abc${idx}.png`,
+        remoteUrl: `https://cdn.imgchest.com/files/p${idx}.png`,
+        width: 800,
+        height: 1200,
+        bytes: 1000,
+        blurHash: null,
+        variants: [],
+      })),
+    )
+  return id
 }
 
 const read = async (id: number) => {
@@ -141,6 +158,7 @@ afterAll(async () => {
 })
 
 beforeEach(async () => {
+  await db.delete(chapterPages)
   await db.delete(chapters)
   queued.length = 0
   state.user = {
@@ -151,45 +169,33 @@ beforeEach(async () => {
 })
 
 describe('copy_to_storage', () => {
-  it('flips the descriptor to storage and queues the download', async () => {
+  it('queues the copy and leaves the chapter live', async () => {
     const id = await add(1)
+    const before = await read(id)
     const res = await post({ action: 'copy_to_storage', ids: [id] })
     expect(res.status).toBe(200)
     const body = (await res.json()) as { data: { affected: number[]; skipped: unknown[] } }
     expect(body.data.affected).toEqual([id])
     expect(body.data.skipped).toEqual([])
+    expect(queued).toEqual([{ name: 'chapter.localize', data: { chapterId: id } }])
 
+    /*
+     * Nothing about the chapter changes here. This used to move it to `processing`, which
+     * hid it from the site for the length of the copy and re-published it at the end; the
+     * job now does its work alongside the live rows and swaps them in one go.
+     */
     const row = await read(id)
-    expect(row?.processing?.fetch?.mode).toBe('storage')
-    // The link itself is untouched: it is the only record of where these pages come from.
-    expect(row?.processing?.fetch?.url).toBe('https://imgchest.com/p/abcdefghijk')
-    expect(row?.state).toBe('processing')
-    // A fresh attempt, or BullMQ dedupes the job against the one that already ran.
-    expect(row?.processing?.attempt).toBe(2)
-    expect(queued).toEqual([{ name: 'chapter.fetch', data: { chapterId: id } }])
-  })
-
-  it('carries the publish state through, so a live chapter comes back live', async () => {
-    // The conversion runs over a published back catalogue. Losing `after` here would quietly
-    // unpublish every chapter it touched, and nobody would see it until a reader did.
-    const id = await add(2)
-    await post({ action: 'copy_to_storage', ids: [id] })
-    const row = await read(id)
-    expect(row?.processing?.after).toEqual({
-      isPremium: false,
-      publishedAt: '2026-01-01T00:00:00.000Z',
-    })
+    expect(row?.state).toBe('published')
+    expect(row?.processing).toEqual(before?.processing)
   })
 
   it('leaves a chapter whose pages are already ours completely alone', async () => {
     /*
-     * The absence of a `fetch` descriptor is the signal, and it is not a guess: the fetch job
-     * deletes it when it finishes in storage mode and keeps it when it finishes in remote
-     * mode, and a browser upload never had one. So no descriptor means the pages are in the
-     * bucket by one route or the other — re-downloading would cost a full chapter of
-     * bandwidth to arrive back where it started.
+     * The signal is the rows: a chapter with no page on another host is ours, whatever its
+     * document says about how it was imported. Re-downloading it would cost a full chapter
+     * of bandwidth to arrive back where it started.
      */
-    const ours = await add(3, { processing: { ...remoteDoc(), fetch: undefined } })
+    const ours = await add(3, {}, false)
     const res = await post({ action: 'copy_to_storage', ids: [ours] })
     const body = (await res.json()) as {
       data: { affected: number[]; skipped: Array<{ id: number; reason: string }> }
@@ -216,7 +222,7 @@ describe('copy_to_storage', () => {
     // The realistic call: an operator selects everything in a series and presses the button.
     const a = await add(5)
     const b = await add(6)
-    const ours = await add(7, { processing: { ...remoteDoc(), fetch: undefined } })
+    const ours = await add(7, {}, false)
     const busy = await add(8, { state: 'processing' })
     const res = await post({ action: 'copy_to_storage', ids: [a, b, ours, busy] })
     const body = (await res.json()) as {

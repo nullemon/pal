@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Menu } from 'lucide-react'
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AdBand } from './ads'
 import { PageImage } from './PageImage'
+import { prefersAvif } from './quality'
 import { type ReaderItem, spreadAt } from './sequence'
 import type { ReaderAds, ReaderDirection, ReaderFit, ReaderMode, ReaderPage } from './types'
 import {
@@ -29,6 +30,8 @@ export interface PagedViewProps {
   /** Commit a new zoom (pinch release, double-tap). */
   onZoom: (zoom: number) => void
   srcFor: (page: ReaderPage, renderedWidth: number) => string
+  /** The AVIF beside `srcFor`'s WebP; null when the page has none. */
+  avifFor: (page: ReaderPage, renderedWidth: number) => string | null
   altTemplate: string
   lightInk: boolean
   ads: ReaderAds
@@ -117,14 +120,16 @@ export function PagedView(p: PagedViewProps) {
     for (const idx of targets) {
       const page = p.pages[idx]
       if (!page) continue
-      const src = p.srcFor(page, fitSize(page, stage, p.fit, columns, p.zoom).w)
+      const width = fitSize(page, stage, p.fit, columns, p.zoom).w
+      // The same file the page's `<picture>` will choose, or this is a second download.
+      const src = (prefersAvif() ? p.avifFor(page, width) : null) ?? p.srcFor(page, width)
       if (preloaded.current.has(src)) continue
       preloaded.current.add(src)
       const img = new Image()
       img.decoding = 'async'
       img.src = src
     }
-  }, [p.itemIndex, p.preload, p.items, p.pages, p.srcFor, p.fit, p.zoom, stage, columns])
+  }, [p.itemIndex, p.preload, p.items, p.pages, p.srcFor, p.avifFor, p.fit, p.zoom, stage, columns])
 
   const rtl = p.direction === 'rtl'
   const left = rtl ? p.onNext : p.onPrev
@@ -247,6 +252,7 @@ export function PagedView(p: PagedViewProps) {
                 key={page.idx}
                 page={page}
                 src={p.srcFor(page, size.w)}
+                avifSrc={p.avifFor(page, size.w)}
                 alt={fmt(p.altTemplate, { n: page.idx + 1 })}
                 priority
                 load

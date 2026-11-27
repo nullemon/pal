@@ -23,6 +23,11 @@ export interface JobMap {
    * it, leaving the chapter's other pages exactly where they are.
    */
   'chapter.page.replace': { chapterId: number; idx: number; key: string }
+  /**
+   * Copy a chapter that was left on its image host into our storage as AVIF/WebP, while it
+   * stays published (`apps/worker/src/jobs/chapter-localize.ts`).
+   */
+  'chapter.localize': { chapterId: number }
   /** Re-encode an uploaded cover / banner original into the public variants (docs/03). */
   'series.art': { seriesId: number; kind: 'cover' | 'banner'; key: string }
   'sitemap.build': { kind: 'full' | 'incremental'; seriesIds?: number[] }

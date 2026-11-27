@@ -30,6 +30,8 @@ export interface StripViewProps {
   items: ReaderItem[]
   pages: ReaderPage[]
   srcFor: (page: ReaderPage, renderedWidth: number) => string
+  /** The AVIF beside `srcFor`'s WebP; null when the page has none. */
+  avifFor: (page: ReaderPage, renderedWidth: number) => string | null
   altTemplate: string
   gap: number
   lightInk: boolean
@@ -357,6 +359,7 @@ export function StripView(p: StripViewProps) {
             key={page.idx}
             page={page}
             src={p.srcFor(page, colWidth)}
+            avifSrc={p.avifFor(page, colWidth)}
             alt={fmt(p.altTemplate, { n: page.idx + 1 })}
             priority={page.idx < EAGER}
             load={loaded.has(page.idx)}

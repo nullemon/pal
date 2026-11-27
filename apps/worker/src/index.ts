@@ -6,6 +6,7 @@ import { chapters, closeDb, getDb, getSetting, series } from '@palscans/db'
 import { and, eq, isNotNull, isNull, lt, sql } from 'drizzle-orm'
 import { BACKUP_SETTING_KEY, type BackupRun, backupEnv, runBackup } from './jobs/backup.js'
 import { fetchChapterGallery } from './jobs/chapter-fetch.js'
+import { localizeChapter } from './jobs/chapter-localize.js'
 import { replaceChapterPage } from './jobs/chapter-page-replace.js'
 import { processChapter } from './jobs/chapter-process.js'
 import { openSource, readImportConfig } from './jobs/import/resolve.js'
@@ -197,6 +198,30 @@ const main = async () => {
     const { chapterId, idx, key } = job.data
     await replaceChapterPage(chapterId, idx, key, { db, storage: await storageNow() })
   })
+  /**
+   * `chapter.localize`: a chapter left on its image host copied into our storage as
+   * AVIF/WebP while it stays live. Width 1 and the job encodes one page at a time, because a
+   * catalogue sweep queues hundreds of these on the same two cores that serve readers.
+   */
+  const localizeInflight = new Set<number>()
+  queue.process(
+    'chapter.localize',
+    async (job) => {
+      const { chapterId } = job.data
+      if (localizeInflight.has(chapterId)) return
+      localizeInflight.add(chapterId)
+      try {
+        await localizeChapter(chapterId, {
+          db,
+          storage: await storageNow(),
+          token: getEnv().IMGCHEST_TOKEN,
+        })
+      } finally {
+        localizeInflight.delete(chapterId)
+      }
+    },
+    1,
+  )
   queue.process('chapter.publish', async (job) => {
     await publishPass()
     log.info('chapter.publish handled by the scheduler pass', { chapterId: job.data.chapterId })

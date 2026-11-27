@@ -33,6 +33,11 @@ export interface PageVariantUrl {
   /** Encoded width in CSS pixels of the source. */
   w: number
   url: string
+  /**
+   * The encoding. Every width is written twice, AVIF and WebP; without this the two were
+   * indistinguishable here and the reader served whichever sorted first.
+   */
+  fmt?: 'avif' | 'webp'
 }
 
 export interface ReaderPage {

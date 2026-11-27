@@ -20,7 +20,7 @@ import { getStorage } from '@/lib/storage'
  * edge would hold each card for a week, but the path had no extension and Cloudflare decides
  * what it may cache by extension, so every chapter view reached this route and paid for a
  * full composite on a two-core box. Two changes, either of which alone would have prevented
- * that: the reader now asks for `/credit/:chapter.jpg`, which the edge caches by default, and
+ * that: the reader now asks for `/credit/:chapter.webp`, which the edge caches by default, and
  * renders are kept in `creditCache` keyed by the card's content, so a series costs one render
  * however many chapters and readers it has. The bare path still answers for pages that were
  * cached with it.
@@ -30,11 +30,14 @@ import { getStorage } from '@/lib/storage'
  * chapter with a hole in it. The rule is the same one `/p/:chapter/:idx` uses.
  */
 
-/** `246` or `246.jpg`: the extension is for the edge, the number is all the route needs. */
+/**
+ * `246`, `246.webp`, or `246.jpg` from pages cached before the card became WebP: the extension
+ * is for the edge, the number is all the route needs.
+ */
 const chapterSchema = z
   .string()
-  .regex(/^\d+(\.jpg)?$/)
-  .transform((s) => Number(s.replace(/\.jpg$/, '')))
+  .regex(/^\d+(\.(jpg|webp))?$/)
+  .transform((s) => Number(s.replace(/\.(jpg|webp)$/, '')))
   .pipe(z.number().int().positive())
 
 /**
@@ -89,7 +92,7 @@ export async function GET(
 
   const key = creditCacheKey(credit)
   const locked = row.isPremium || (row.earlyAccessUntil && row.earlyAccessUntil > now)
-  const etag = `"credit-${key}"`
+  const etag = `"credit-webp-${key}"`
   // A revalidation for a card that has not changed costs a hash, not a render.
   if (!locked && request.headers.get('if-none-match') === etag)
     return new Response(null, {
@@ -102,7 +105,7 @@ export async function GET(
 
   return new Response(image as BodyInit, {
     headers: {
-      'content-type': 'image/jpeg',
+      'content-type': 'image/webp',
       'content-length': String(image.byteLength),
       ...(locked ? {} : { etag }),
       // A locked chapter's card is never held by a shared cache: the check above is per

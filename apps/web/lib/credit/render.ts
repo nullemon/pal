@@ -252,13 +252,17 @@ export const renderCreditPage = async (
             .catch(() => overlay),
     )
 
-  return sharp({ create: { width, height, channels: 3, background: CREDIT_BACKDROP } })
-    .composite([
-      ...(background ? [{ input: background, top: windowRect.top, left: windowRect.left }] : []),
-      { input: framed, top: 0, left: 0 },
-      // Text last: it belongs on top of the frame, not under it.
-      { input: textLayer(credit, width, height), top: 0, left: 0 },
-    ])
-    .jpeg({ quality: 90, progressive: true })
-    .toBuffer()
+  return (
+    sharp({ create: { width, height, channels: 3, background: CREDIT_BACKDROP } })
+      .composite([
+        ...(background ? [{ input: background, top: windowRect.top, left: windowRect.left }] : []),
+        { input: framed, top: 0, left: 0 },
+        // Text last: it belongs on top of the frame, not under it.
+        { input: textLayer(credit, width, height), top: 0, left: 0 },
+      ])
+      // WebP rather than the JPEG it was: about a third of the bytes at the same look, and
+      // every browser the reader supports decodes it. Text edges stay clean at this quality.
+      .webp({ quality: 84, effort: 4 })
+      .toBuffer()
+  )
 }

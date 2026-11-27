@@ -42,8 +42,9 @@ export const withCreditPage = (pages: readonly ReaderPage[], chapterId: number):
     width: CREDIT_WIDTH,
     height: CREDIT_HEIGHT,
     blurHash: null,
-    // `.jpg` so the edge caches it by default. The bare path rendered on every view.
-    url: `/credit/${chapterId}.jpg`,
+    // An extension so the edge caches it by default (the bare path rendered on every view),
+    // and `.webp` because that is what the card is.
+    url: `/credit/${chapterId}.webp`,
     variants: [],
   }
   const out = [...pages.slice(0, at), card, ...pages.slice(at)]
